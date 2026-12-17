@@ -240,10 +240,10 @@ spec:
             periodSeconds: 5
           resources:
             requests:
-              memory: "256Mi"
+              memory: "512Mi"
               cpu: "250m"
             limits:
-              memory: "512Mi"
+              memory: "1Gi"
               cpu: "500m"
           volumeMounts:
             - name: config-vol
@@ -318,5 +318,6 @@ spec:
     - port: 3000
       targetPort: 8080
       nodePort: 31973
+
 
 
