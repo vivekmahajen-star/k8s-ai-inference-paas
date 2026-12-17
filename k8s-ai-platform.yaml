@@ -234,7 +234,7 @@ spec:
             - containerPort: 4000
           readinessProbe:
             httpGet:
-              path: /health/liveliness
+              path: /health/readiness
               port: 4000
             initialDelaySeconds: 10
             periodSeconds: 5
@@ -318,4 +318,5 @@ spec:
     - port: 3000
       targetPort: 8080
       nodePort: 31973
+
 
