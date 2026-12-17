@@ -1,0 +1,36 @@
+name: intel-ai-lab
+
+services:
+  vllm:
+    image: vllm/vllm-openai-cpu:latest
+    container_name: lab-vllm-cpu
+    environment:
+      - VLLM_CPU_KVCACHE_SPACE=1
+    volumes:
+      - huggingface_cache:/root/.cache/huggingface
+    ports:
+      - "8001:8000"
+    ipc: host
+    command: >
+      --model Qwen/Qwen2.5-0.5B-Instruct
+      --max-model-len 1024
+      --dtype float32
+      --enforce-eager
+
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    container_name: lab-litellm-proxy
+    depends_on:
+      - vllm
+    environment:
+      - LITELLM_MASTER_KEY=sk-shasta-intel-lab-2026-998877
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml
+    command: >
+      --config /app/config.yaml
+      --port 4000
+
+volumes:
+  huggingface_cache:
