@@ -1,0 +1,22 @@
+﻿apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-inference-backends
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["vllm", "ollama"]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: litellm
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 11434
