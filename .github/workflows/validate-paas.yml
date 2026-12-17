@@ -18,8 +18,8 @@ jobs:
           python3 -m py_compile platform_ops.py
           python3 platform_ops.py --help
 
+      - name: Set up Kubeconform
+        uses: bmuschko/setup-kubeconform@v1
+
       - name: Validate Kubernetes Manifests
-        uses: yannh/kubeconform-action@v1
-        with:
-          files: k8s-ai-platform.yaml
-          flags: -summary -strict
+        run: kubeconform -summary -strict k8s-ai-platform.yaml k8s-network-policies.yaml
