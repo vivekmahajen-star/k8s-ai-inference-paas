@@ -7,7 +7,8 @@ on:
     branches: [ main ]
 
 jobs:
-  validate:
+  static-validation:
+    name: Static Schema & CLI Lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,3 +24,44 @@ jobs:
 
       - name: Validate Kubernetes Manifests
         run: kubeconform -summary -strict k8s-ai-platform.yaml k8s-network-policies.yaml
+
+  live-paas-integration:
+    name: Live Kind Cluster & Gateway Status Test
+    needs: static-validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Spin up ephemeral Kubernetes cluster (kind)
+        uses: helm/kind-action@v1.10.0
+
+      - name: Create Gateway Master Key Secret & Apply Policies
+        run: |
+          kubectl create secret generic litellm-secret --from-literal=master-key=sk-ci-test-key-2026
+          kubectl apply -f k8s-network-policies.yaml
+          kubectl apply -f k8s-ai-platform.yaml
+
+      - name: Swap heavy LLM images with fast CI mock backend for speed
+        run: |
+          kubectl scale deployment/ollama-deployment deployment/open-webui-deployment --replicas=0
+          kubectl patch deployment vllm-deployment --type='json' -p='[
+            {"op": "replace", "path": "/spec/template/spec/containers/0/image", "value": "hashicorp/http-echo:1.0"},
+            {"op": "replace", "path": "/spec/template/spec/containers/0/args", "value": ["-listen=:8000", "-text={\"id\":\"ci-mock\",\"object\":\"chat.completion\",\"model\":\"Qwen/Qwen2.5-0.5B-Instruct\",\"system_fingerprint\":\"vllm-ci-mock\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}"]},
+            {"op": "remove", "path": "/spec/template/spec/containers/0/startupProbe"},
+            {"op": "remove", "path": "/spec/template/spec/containers/0/readinessProbe"}
+          ]'
+
+      - name: Wait for LiteLLM Gateway & Mock Inference Backend
+        run: |
+          kubectl rollout status deployment/vllm-deployment --timeout=90s
+          kubectl rollout status deployment/litellm-deployment --timeout=120s
+
+      - name: Run platform_ops.py status & metrics against live cluster
+        env:
+          LITELLM_MASTER_KEY: sk-ci-test-key-2026
+        run: |
+          kubectl port-forward svc/litellm-service 4000:4000 &
+          sleep 4
+          python3 platform_ops.py status
+          python3 platform_ops.py metrics
