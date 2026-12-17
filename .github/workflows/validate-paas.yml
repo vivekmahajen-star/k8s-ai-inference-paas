@@ -47,7 +47,7 @@ jobs:
           kubectl scale deployment/ollama-deployment deployment/open-webui-deployment --replicas=0
           kubectl patch deployment vllm-deployment --type='json' -p='[
             {"op": "replace", "path": "/spec/template/spec/containers/0/image", "value": "python:3.11-alpine"},
-            {"op": "replace", "path": "/spec/template/spec/containers/0/args", "value": ["-c", "import json; from http.server import BaseHTTPRequestHandler, HTTPServer\nclass H(BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers()\n def do_POST(s):\n  s.rfile.read(int(s.headers.get(\"Content-Length\",0))); s.send_response(200); s.send_header(\"Content-Type\",\"application/json\"); s.end_headers()\n  s.wfile.write(json.dumps({\"id\":\"chatcmpl-ci\",\"object\":\"chat.completion\",\"created\":1700000000,\"model\":\"Qwen/Qwen2.5-0.5B-Instruct\",\"system_fingerprint\":\"vllm-ci-mock\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":1,\"total_tokens\":6}}).encode())\nHTTPServer((\"0.0.0.0\",8000),H).serve_forever()"]},
+            {"op": "add", "path": "/spec/template/spec/containers/0/command", "value": ["python3"]}, {"op": "replace", "path": "/spec/template/spec/containers/0/args", "value": ["-c", "import json; from http.server import BaseHTTPRequestHandler, HTTPServer\nclass H(BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers()\n def do_POST(s):\n  s.rfile.read(int(s.headers.get(\"Content-Length\",0))); s.send_response(200); s.send_header(\"Content-Type\",\"application/json\"); s.end_headers()\n  s.wfile.write(json.dumps({\"id\":\"chatcmpl-ci\",\"object\":\"chat.completion\",\"created\":1700000000,\"model\":\"Qwen/Qwen2.5-0.5B-Instruct\",\"system_fingerprint\":\"vllm-ci-mock\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":1,\"total_tokens\":6}}).encode())\nHTTPServer((\"0.0.0.0\",8000),H).serve_forever()"]},
             {"op": "remove", "path": "/spec/template/spec/containers/0/startupProbe"},
             {"op": "remove", "path": "/spec/template/spec/containers/0/readinessProbe"}
           ]'
@@ -65,3 +65,4 @@ jobs:
           sleep 3
           python3 platform_ops.py status
           python3 platform_ops.py metrics
+
