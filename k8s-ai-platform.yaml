@@ -232,6 +232,12 @@ spec:
                   optional: true
           ports:
             - containerPort: 4000
+          readinessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: 4000
+            initialDelaySeconds: 10
+            periodSeconds: 5
           resources:
             requests:
               memory: "256Mi"
@@ -312,3 +318,4 @@ spec:
     - port: 3000
       targetPort: 8080
       nodePort: 31973
+
