@@ -2,7 +2,8 @@
 """
 Enterprise AI PaaS Operations & SRE CLI (platform_ops.py)
 Automates Kubernetes/Docker health checks, Prometheus telemetry scraping,
-circuit-breaker chaos failover verification, and disaster recovery backups.
+Redis cache latency benchmarking, circuit-breaker chaos failover verification,
+and disaster recovery backups.
 """
 
 import argparse
@@ -46,7 +47,7 @@ def send_inference_probe(prompt="Respond with OK", max_tokens=15, timeout=65):
     )
     start = time.time()
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        elapsed = round(time.time() - start, 2)
+        elapsed = round(time.time() - start, 3)
         body = json.loads(resp.read().decode("utf-8"))
         return body, elapsed
 
@@ -72,6 +73,27 @@ def cmd_status(_args):
     except Exception as exc:
         print(f"[FAIL] Inference probe failed: {exc}")
         sys.exit(1)
+
+
+def cmd_benchmark(_args):
+    print("=== REDIS SEMANTIC CACHE PERFORMANCE BENCHMARK ===")
+    unique_prompt = f"Benchmark StatefulSet query {int(time.time())}"
+
+    # 1. Cache Miss (hits backend inference engine)
+    _, miss_time = send_inference_probe(prompt=unique_prompt, max_tokens=20)
+
+    # 2. Cache Hit (served directly from Redis StatefulSet)
+    _, hit_time = send_inference_probe(prompt=unique_prompt, max_tokens=20)
+
+    speedup = round(miss_time / max(hit_time, 0.001), 1)
+    reduction = round((1 - (hit_time / max(miss_time, 0.001))) * 100, 1)
+
+    print(f"{'Request Type':<28} | {'Backend Path':<25} | {'Latency (s)':<12}")
+    print("-" * 71)
+    print(f"{'Call 1 (Cache Miss)':<28} | {'vLLM Inference Engine':<25} | {miss_time:<12.3f}")
+    print(f"{'Call 2 (Redis Cache Hit)':<28} | {'Redis StatefulSet (:6379)':<25} | {hit_time:<12.3f}")
+    print("-" * 71)
+    print(f"[PASS] Redis Cache Speedup: {speedup}x faster ({reduction}% latency reduction)")
 
 
 def cmd_metrics(_args):
@@ -130,7 +152,7 @@ def cmd_backup(_args):
     os.makedirs(backup_dir, exist_ok=True)
 
     print(f"=== EXPORTING CLUSTER & DOCKER BACKUP TO {backup_dir} ===")
-    resources = ["deployments", "services", "configmaps", "pvc", "resourcequota", "pdb"]
+    resources = ["deployments", "statefulsets", "services", "configmaps", "pvc", "resourcequota", "pdb"]
     for res in resources:
         yaml_out = run_cmd(f"kubectl get {res} -n {NAMESPACE} -o yaml", check=False)
         if yaml_out:
@@ -145,34 +167,15 @@ def cmd_backup(_args):
     print("[DONE] Backup snapshot complete.")
 
 
-def cmd_benchmark(_args):
-    print("=== REDIS SEMANTIC CACHE PERFORMANCE BENCHMARK ===")
-    unique_prompt = f"Benchmark StatefulSet query {int(time.time())}"
-
-    # 1. Cache Miss (hits backend inference engine)
-    _, miss_time = send_inference_probe(prompt=unique_prompt, max_tokens=20)
-
-    # 2. Cache Hit (served directly from Redis StatefulSet)
-    _, hit_time = send_inference_probe(prompt=unique_prompt, max_tokens=20)
-
-    speedup = round(miss_time / max(hit_time, 0.001), 1)
-    reduction = round((1 - (hit_time / max(miss_time, 0.001))) * 100, 1)
-
-    print(f"{'Request Type':<28} | {'Backend Path':<24} | {'Latency (s)':<12}")
-    print("-" * 70)
-    print(f"{'Call 1 (Cache Miss)':<28} | {'vLLM Inference Engine':<24} | {miss_time:<12.3f}")
-    print(f"{'Call 2 (Redis Cache Hit)':<28} | {'Redis StatefulSet (:6379)':<24} | {hit_time:<12.3f}")
-    print("-" * 70)
-    print(f"[PASS] Redis Cache Speedup: {speedup}x faster ({reduction}% latency reduction)")
-
 def main():
     parser = argparse.ArgumentParser(description="AI Platform SRE & Automation CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("status", help="Check K8s pods, cgroup limits, and live gateway health").set_defaults(func=cmd_status)
+    sub.add_parser("benchmark", help="Benchmark inference latency without vs. with Redis cache").set_defaults(func=cmd_benchmark)
     sub.add_parser("metrics", help="Scrape Prometheus request & error metrics from LiteLLM").set_defaults(func=cmd_metrics)
     sub.add_parser("chaos-failover", help="Simulate vLLM outage, verify Ollama failover, and restore").set_defaults(func=cmd_chaos_failover)
-    sub.add_parser("benchmark", help="Benchmark inference latency without vs. with Redis cache").set_defaults(func=cmd_benchmark)`n    sub.add_parser("backup", help="Export live K8s YAML manifests and Docker image inventory").set_defaults(func=cmd_backup)
+    sub.add_parser("backup", help="Export live K8s YAML manifests and Docker image inventory").set_defaults(func=cmd_backup)
 
     args = parser.parse_args()
     args.func(args)
@@ -180,4 +183,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
