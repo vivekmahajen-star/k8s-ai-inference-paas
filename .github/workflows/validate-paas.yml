@@ -23,10 +23,10 @@ jobs:
         uses: bmuschko/setup-kubeconform@v1
 
       - name: Validate Kubernetes Manifests
-        run: kubeconform -summary -strict k8s-ai-platform.yaml k8s-network-policies.yaml
+        run: kubeconform -summary -strict k8s-ai-platform.yaml k8s-network-policies.yaml k8s-redis-cache.yaml
 
   live-paas-integration:
-    name: Live Kind Cluster & Gateway Status Test
+    name: Live Kind Cluster, Redis Cache & Gateway Benchmark
     needs: static-validation
     runs-on: ubuntu-latest
     steps:
@@ -36,26 +36,28 @@ jobs:
       - name: Spin up ephemeral Kubernetes cluster (kind)
         uses: helm/kind-action@v1.10.0
 
-      - name: Create Gateway Master Key Secret & Apply Policies
+      - name: Deploy Secret, NetworkPolicies, Redis StatefulSet & PaaS Stack
         run: |
           kubectl create secret generic litellm-secret --from-literal=master-key=sk-ci-test-key-2026
           kubectl apply -f k8s-network-policies.yaml
+          kubectl apply -f k8s-redis-cache.yaml
           kubectl apply -f k8s-ai-platform.yaml
 
-      - name: Swap heavy LLM images with lightweight OpenAI mock server
+      - name: Swap heavy LLM images with 1.5s latency OpenAI mock server
         run: |
           kubectl scale deployment/ollama-deployment deployment/open-webui-deployment --replicas=0
           kubectl patch deployment vllm-deployment --type='json' -p='[
             {"op": "replace", "path": "/spec/template/spec/containers/0/image", "value": "python:3.11-alpine"},
             {"op": "replace", "path": "/spec/template/spec/containers/0/imagePullPolicy", "value": "Always"},
             {"op": "add", "path": "/spec/template/spec/containers/0/command", "value": ["python3"]},
-            {"op": "replace", "path": "/spec/template/spec/containers/0/args", "value": ["-c", "import json; from http.server import BaseHTTPRequestHandler, HTTPServer\nclass H(BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers()\n def do_POST(s):\n  s.rfile.read(int(s.headers.get(\"Content-Length\",0))); s.send_response(200); s.send_header(\"Content-Type\",\"application/json\"); s.end_headers()\n  s.wfile.write(json.dumps({\"id\":\"chatcmpl-ci\",\"object\":\"chat.completion\",\"created\":1700000000,\"model\":\"Qwen/Qwen2.5-0.5B-Instruct\",\"system_fingerprint\":\"vllm-ci-mock\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":1,\"total_tokens\":6}}).encode())\nHTTPServer((\"0.0.0.0\",8000),H).serve_forever()"]},
+            {"op": "replace", "path": "/spec/template/spec/containers/0/args", "value": ["-c", "import json, time; from http.server import BaseHTTPRequestHandler, HTTPServer\nclass H(BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers()\n def do_POST(s):\n  s.rfile.read(int(s.headers.get(\"Content-Length\",0))); time.sleep(1.5); s.send_response(200); s.send_header(\"Content-Type\",\"application/json\"); s.end_headers()\n  s.wfile.write(json.dumps({\"id\":\"chatcmpl-ci\",\"object\":\"chat.completion\",\"created\":1700000000,\"model\":\"Qwen/Qwen2.5-0.5B-Instruct\",\"system_fingerprint\":\"vllm-ci-mock\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"StatefulSet manages stateful pods.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}).encode())\nHTTPServer((\"0.0.0.0\",8000),H).serve_forever()"]},
             {"op": "remove", "path": "/spec/template/spec/containers/0/startupProbe"},
             {"op": "remove", "path": "/spec/template/spec/containers/0/readinessProbe"}
           ]'
 
-      - name: Wait for LiteLLM Gateway & Mock Backend Readiness
+      - name: Wait for Redis StatefulSet, Mock Backend & LiteLLM Readiness
         run: |
+          kubectl rollout status statefulset/redis-statefulset --timeout=120s
           kubectl rollout status deployment/vllm-deployment --timeout=120s
           kubectl rollout status deployment/litellm-deployment --timeout=300s
 
@@ -63,16 +65,17 @@ jobs:
         if: failure()
         run: |
           kubectl get pods -o wide
+          kubectl describe pod -l app=redis
           kubectl describe pod -l app=vllm
           kubectl describe pod -l app=litellm
           kubectl logs -l app=litellm --tail=40
 
-      - name: Run platform_ops.py status & metrics against live cluster
+      - name: Run Status, Redis Cache Benchmark & Prometheus Metrics
         env:
           LITELLM_MASTER_KEY: sk-ci-test-key-2026
         run: |
           kubectl port-forward svc/litellm-service 4000:4000 &
           sleep 3
           python3 platform_ops.py status
+          python3 platform_ops.py benchmark
           python3 platform_ops.py metrics
-

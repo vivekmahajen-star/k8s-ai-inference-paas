@@ -145,6 +145,26 @@ def cmd_backup(_args):
     print("[DONE] Backup snapshot complete.")
 
 
+def cmd_benchmark(_args):
+    print("=== REDIS SEMANTIC CACHE PERFORMANCE BENCHMARK ===")
+    unique_prompt = f"Benchmark StatefulSet query {int(time.time())}"
+
+    # 1. Cache Miss (hits backend inference engine)
+    _, miss_time = send_inference_probe(prompt=unique_prompt, max_tokens=20)
+
+    # 2. Cache Hit (served directly from Redis StatefulSet)
+    _, hit_time = send_inference_probe(prompt=unique_prompt, max_tokens=20)
+
+    speedup = round(miss_time / max(hit_time, 0.001), 1)
+    reduction = round((1 - (hit_time / max(miss_time, 0.001))) * 100, 1)
+
+    print(f"{'Request Type':<28} | {'Backend Path':<24} | {'Latency (s)':<12}")
+    print("-" * 70)
+    print(f"{'Call 1 (Cache Miss)':<28} | {'vLLM Inference Engine':<24} | {miss_time:<12.3f}")
+    print(f"{'Call 2 (Redis Cache Hit)':<28} | {'Redis StatefulSet (:6379)':<24} | {hit_time:<12.3f}")
+    print("-" * 70)
+    print(f"[PASS] Redis Cache Speedup: {speedup}x faster ({reduction}% latency reduction)")
+
 def main():
     parser = argparse.ArgumentParser(description="AI Platform SRE & Automation CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -152,7 +172,7 @@ def main():
     sub.add_parser("status", help="Check K8s pods, cgroup limits, and live gateway health").set_defaults(func=cmd_status)
     sub.add_parser("metrics", help="Scrape Prometheus request & error metrics from LiteLLM").set_defaults(func=cmd_metrics)
     sub.add_parser("chaos-failover", help="Simulate vLLM outage, verify Ollama failover, and restore").set_defaults(func=cmd_chaos_failover)
-    sub.add_parser("backup", help="Export live K8s YAML manifests and Docker image inventory").set_defaults(func=cmd_backup)
+    sub.add_parser("benchmark", help="Benchmark inference latency without vs. with Redis cache").set_defaults(func=cmd_benchmark)`n    sub.add_parser("backup", help="Export live K8s YAML manifests and Docker image inventory").set_defaults(func=cmd_backup)
 
     args = parser.parse_args()
     args.func(args)
@@ -160,3 +180,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

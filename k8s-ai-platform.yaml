@@ -62,9 +62,17 @@ data:
         - {"ollama-fallback": ["enterprise-llm"]}
       context_window_fallbacks:
         - {"enterprise-llm": ["ollama-fallback"]}
+      redis_host: redis-service
+      redis_port: 6379
     litellm_settings:
       drop_params: true
       callbacks: ["prometheus"]
+      cache: true
+      cache_params:
+        type: redis
+        host: redis-service
+        port: 6379
+        ttl: 3600
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -318,6 +326,7 @@ spec:
     - port: 3000
       targetPort: 8080
       nodePort: 31973
+
 
 
 
